@@ -415,7 +415,7 @@ const DashboardScreen = () => {
       icon: "bar-chart",
       iconFamily: "Feather",
       color: "#ec4899",
-      route: "/reports",
+      route: "/screens/reports",
     },
     {
       id: "kitchen",

@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router'; // Added useRouter import
+import { useRouter } from 'expo-router';
 import { get, onValue, push, ref, remove, set, update } from 'firebase/database';
 import React, { useEffect, useState } from 'react';
 import {
@@ -18,7 +18,7 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import { auth, db } from './../../config/firebaseconfig';
 
 const AdminMenuScreen = () => {
-  const router = useRouter(); // Using useRouter hook
+  const router = useRouter();
   const [menuItems, setMenuItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [restaurantData, setRestaurantData] = useState(null);
@@ -35,6 +35,8 @@ const AdminMenuScreen = () => {
   const [prepTime, setPrepTime] = useState('15');
   const [isAvailable, setIsAvailable] = useState(true);
   const [isPopular, setIsPopular] = useState(false);
+  const [dailyQuantity, setDailyQuantity] = useState(''); // New field for daily quantity
+  const [currentStock, setCurrentStock] = useState(''); // New field for current stock
 
   const allCategories = {
     restaurant: [
@@ -172,11 +174,12 @@ const AdminMenuScreen = () => {
     setPrepTime('15');
     setIsAvailable(true);
     setIsPopular(false);
+    setDailyQuantity('');
+    setCurrentStock('');
     setEditingItem(null);
   };
 
   const openAddModal = () => {
-    // Check if business type is set
     if (!restaurantData?.businessType) {
       Alert.alert(
         'Weka Aina ya Biashara',
@@ -204,6 +207,8 @@ const AdminMenuScreen = () => {
     setPrepTime(item.prepTime?.toString() || '15');
     setIsAvailable(item.available !== false);
     setIsPopular(item.popular || false);
+    setDailyQuantity(item.dailyQuantity?.toString() || '');
+    setCurrentStock(item.currentStock?.toString() || '');
     setModalVisible(true);
   };
 
@@ -226,6 +231,14 @@ const AdminMenuScreen = () => {
     }
     if (!itemCategory) {
       Alert.alert('Hitilafu', 'Chagua kategoria');
+      return false;
+    }
+    if (dailyQuantity && (isNaN(dailyQuantity) || Number(dailyQuantity) < 0)) {
+      Alert.alert('Hitilafu', 'Weka idadi ya bidhaa kwa siku sahihi');
+      return false;
+    }
+    if (currentStock && (isNaN(currentStock) || Number(currentStock) < 0)) {
+      Alert.alert('Hitilafu', 'Weka hisa ya sasa sahihi');
       return false;
     }
     return true;
@@ -257,6 +270,8 @@ const AdminMenuScreen = () => {
         prepTime: Number(prepTime) || 15,
         available: isAvailable,
         popular: isPopular,
+        dailyQuantity: dailyQuantity ? Number(dailyQuantity) : null,
+        currentStock: currentStock ? Number(currentStock) : null,
         updatedAt: new Date().toISOString(),
       };
 
@@ -323,6 +338,21 @@ const AdminMenuScreen = () => {
     }
   };
 
+  const updateStock = async (item, newStock) => {
+    try {
+      const user = auth.currentUser;
+      const itemRef = ref(db, `MezaMix/${user.uid}/restaurants/${restaurantData.id}/menu/${item.id}`);
+      await update(itemRef, {
+        currentStock: Number(newStock),
+        updatedAt: new Date().toISOString(),
+      });
+      Alert.alert('Imefanikiwa', 'Hisa imesasishwa');
+    } catch (error) {
+      console.error('Error updating stock:', error);
+      Alert.alert('Hitilafu', 'Imeshindikana kusasisha hisa');
+    }
+  };
+
   const getCategoryName = (categoryId) => {
     const category = categories.find(cat => cat.id === categoryId);
     return category ? category.name : 'Mengine';
@@ -336,19 +366,39 @@ const AdminMenuScreen = () => {
     return menuItems.reduce((total, item) => total + (item.profit || 0), 0);
   };
 
-  // Updated function to use router.replace
   const handleGoBack = () => {
     try {
-      // Replace current screen with home screen
       router.replace('/screens/home');
-      // Alternatively, you can use:
-      // router.replace('/home');
-      // router.replace('/(tabs)');
-      // depending on your routing structure
     } catch (error) {
       console.error('Error navigating back:', error);
       Alert.alert('Hitilafu', 'Imeshindikana kurudi nyuma');
     }
+  };
+
+  const renderStockInfo = (item) => {
+    if (!item.dailyQuantity && !item.currentStock) return null;
+
+    return (
+      <View style={styles.stockInfo}>
+        {item.dailyQuantity && (
+          <View style={styles.stockItem}>
+            <Icon name="event" size={12} color="#3498DB" />
+            <Text style={styles.stockText}>Kiasi cha siku: {item.dailyQuantity}</Text>
+          </View>
+        )}
+        {item.currentStock !== null && (
+          <View style={styles.stockItem}>
+            <Icon name="inventory" size={12} color={item.currentStock > 0 ? '#27AE60' : '#E74C3C'} />
+            <Text style={[
+              styles.stockText,
+              { color: item.currentStock > 0 ? '#27AE60' : '#E74C3C' }
+            ]}>
+              Hisa: {item.currentStock}
+            </Text>
+          </View>
+        )}
+      </View>
+    );
   };
 
   const renderMenuItem = ({ item }) => (
@@ -369,6 +419,7 @@ const AdminMenuScreen = () => {
             <Text style={styles.profitAmount}>Faida: {formatCurrency(item.profit)}</Text>
             <Text style={styles.profitMargin}>({item.profitMargin}%)</Text>
           </View>
+          {renderStockInfo(item)}
         </View>
         
         <View style={styles.itemStatus}>
@@ -389,6 +440,36 @@ const AdminMenuScreen = () => {
       </View>
 
       <View style={styles.itemActions}>
+        {item.currentStock !== null && (
+          <TouchableOpacity 
+            style={styles.actionButton}
+            onPress={() => {
+              Alert.prompt(
+                'Sasisha Hisa',
+                `Weka hisa mpya ya "${item.name}":`,
+                [
+                  { text: 'Ghairi', style: 'cancel' },
+                  {
+                    text: 'Sasisha',
+                    onPress: (newStock) => {
+                      if (newStock && !isNaN(newStock) && Number(newStock) >= 0) {
+                        updateStock(item, newStock);
+                      } else {
+                        Alert.alert('Hitilafu', 'Tafadhali weka namba sahihi');
+                      }
+                    }
+                  }
+                ],
+                'plain-text',
+                item.currentStock?.toString() || '0'
+              );
+            }}
+          >
+            <Icon name="inventory" size={18} color="#9B59B6" />
+            <Text style={styles.actionText}>Hisa</Text>
+          </TouchableOpacity>
+        )}
+
         <TouchableOpacity 
           style={styles.actionButton}
           onPress={() => toggleItemAvailability(item)}
@@ -487,6 +568,22 @@ const AdminMenuScreen = () => {
             {formatCurrency(calculateTotalProfit())}
           </Text>
           <Text style={styles.statLabel}>Jumla ya Faida</Text>
+        </View>
+      </View>
+
+      {/* Stock Summary */}
+      <View style={styles.stockSummary}>
+        <View style={styles.stockSummaryItem}>
+          <Icon name="event" size={16} color="#3498DB" />
+          <Text style={styles.stockSummaryText}>
+            {menuItems.filter(item => item.dailyQuantity).length} bidhaa zina kiasi cha siku
+          </Text>
+        </View>
+        <View style={styles.stockSummaryItem}>
+          <Icon name="inventory" size={16} color="#27AE60" />
+          <Text style={styles.stockSummaryText}>
+            {menuItems.filter(item => item.currentStock > 0).length} bidhaa zina hisa
+          </Text>
         </View>
       </View>
 
@@ -670,6 +767,43 @@ const AdminMenuScreen = () => {
                   </Text>
                 </View>
               )}
+
+              {/* Stock Information */}
+              <View style={styles.stockSection}>
+                <Text style={styles.sectionTitle}>Maelezo ya Hisa</Text>
+                
+                <View style={styles.stockRow}>
+                  <View style={[styles.formGroup, { flex: 1, marginRight: 8 }]}>
+                    <Text style={styles.label}>Kiasi cha Siku</Text>
+                    <TextInput
+                      style={styles.input}
+                      value={dailyQuantity}
+                      onChangeText={setDailyQuantity}
+                      placeholder="Mf. 50 (si lazima)"
+                      placeholderTextColor="#95A5A6"
+                      keyboardType="numeric"
+                    />
+                    <Text style={styles.helperText}>
+                      Idadi ya bidhaa unazotayarisha kwa siku
+                    </Text>
+                  </View>
+                  
+                  <View style={[styles.formGroup, { flex: 1, marginLeft: 8 }]}>
+                    <Text style={styles.label}>Hisa ya Sasa</Text>
+                    <TextInput
+                      style={styles.input}
+                      value={currentStock}
+                      onChangeText={setCurrentStock}
+                      placeholder="Mf. 25 (si lazima)"
+                      placeholderTextColor="#95A5A6"
+                      keyboardType="numeric"
+                    />
+                    <Text style={styles.helperText}>
+                      Idadi ya bidhaa zilizobaki sasa
+                    </Text>
+                  </View>
+                </View>
+              </View>
 
               {/* Category */}
               <View style={styles.formGroup}>
@@ -906,6 +1040,28 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#7F8C8D',
   },
+  stockSummary: {
+    backgroundColor: '#FFFFFF',
+    padding: 12,
+    marginHorizontal: 16,
+    marginTop: 8,
+    borderRadius: 8,
+    elevation: 1,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 2,
+  },
+  stockSummaryItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: 4,
+  },
+  stockSummaryText: {
+    fontSize: 12,
+    color: '#2C3E50',
+    marginLeft: 8,
+  },
   quickActions: {
     flexDirection: 'row',
     paddingHorizontal: 16,
@@ -1012,6 +1168,21 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: '#7F8C8D',
     fontStyle: 'italic',
+  },
+  stockInfo: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 6,
+    alignItems: 'center',
+  },
+  stockItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  stockText: {
+    fontSize: 11,
+    color: '#3498DB',
   },
   itemStatus: {
     alignItems: 'flex-end',
@@ -1242,6 +1413,27 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: '#27AE60',
+  },
+  stockSection: {
+    marginBottom: 16,
+    padding: 12,
+    backgroundColor: '#F8F9FA',
+    borderRadius: 8,
+  },
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#2C3E50',
+    marginBottom: 12,
+  },
+  stockRow: {
+    flexDirection: 'row',
+  },
+  helperText: {
+    fontSize: 11,
+    color: '#7F8C8D',
+    marginTop: 4,
+    fontStyle: 'italic',
   },
   categoryButtons: {
     flexDirection: 'row',
