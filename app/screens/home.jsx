@@ -406,7 +406,7 @@ const DashboardScreen = () => {
       icon: "store",
       iconFamily: "MaterialCommunityIcons",
       color: "#f43f5e",
-      route: "/store",
+      route: "/screens/stock",
     },
     {
       id: "reports",
